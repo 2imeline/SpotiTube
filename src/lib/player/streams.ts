@@ -7,7 +7,7 @@
 //   (+ WEB_REMIX first for Premium accounts: no PO token required there)
 // Resolved URLs are routed through the local Rust proxy which forwards
 // Range requests with the right User-Agent.
-import { innertube, type ClientSpec } from '../api/innertube';
+import { innertube, resetVisitor, type ClientSpec } from '../api/innertube';
 import { http, call, isTauri } from '../api/transport';
 import { nav } from '../api/parse';
 import { isIOS, isMac } from '../native/platform';
@@ -322,16 +322,24 @@ export function resolveStream(videoId: string, video = false, skip: string[] = [
   if (running && !skip.length) return running;
   const p = (async () => {
     const errors: string[] = [];
-    for (const c of order()) {
-      if (skip.includes(c.key)) continue;
-      try {
-        const s = await tryClient(c, videoId, video);
-        cache.set(key, s);
-        if (cache.size > 60) cache.delete(cache.keys().next().value!);
-        return s;
-      } catch (e: any) {
-        errors.push(`${c.key}: ${e?.message ?? e}`);
-        // a definitive "unavailable" from the anonymous client may be lifted by signed-in clients, keep going
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) {
+        // every client refused: usually a visitor id YouTube no longer accepts
+        if (!errors.some((e) => /reload|bot/i.test(e))) break;
+        resetVisitor();
+        errors.length = 0;
+      }
+      for (const c of order()) {
+        if (skip.includes(c.key)) continue;
+        try {
+          const s = await tryClient(c, videoId, video);
+          cache.set(key, s);
+          if (cache.size > 60) cache.delete(cache.keys().next().value!);
+          return s;
+        } catch (e: any) {
+          errors.push(`${c.key}: ${e?.message ?? e}`);
+          // a definitive "unavailable" from the anonymous client may be lifted by signed-in clients, keep going
+        }
       }
     }
     throw new Error(errors[0]?.replace(/^\w+: /, '') || 'This track is unavailable');

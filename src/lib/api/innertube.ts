@@ -17,7 +17,8 @@ export class ApiError extends Error {
 }
 
 const VISITOR_KEY = 'st.visitorData';
-let visitorData: string | null = safeGet(VISITOR_KEY);
+// YouTube stops accepting an old visitor id ("The page needs to be reloaded"): get a new one daily
+let visitorData: string | null = Date.now() - +(safeGet(VISITOR_KEY + 'At') ?? 0) < 86400_000 ? safeGet(VISITOR_KEY) : null;
 let visitorPromise: Promise<void> | null = null;
 
 function safeGet(k: string): string | null {
@@ -36,7 +37,14 @@ function setVisitor(v: string) {
   visitorData = v;
   try {
     localStorage.setItem(VISITOR_KEY, v);
+    localStorage.setItem(VISITOR_KEY + 'At', String(Date.now()));
   } catch {}
+}
+
+/** forget the visitor id; the next request fetches a fresh one */
+export function resetVisitor() {
+  visitorData = null;
+  visitorPromise = null;
 }
 
 export function webRemixVersion(): string {
